@@ -48,7 +48,7 @@ Works with **WiFi + Ethernet** or **two wired Ethernet ports**.
 
 ### Option A: Interactive setup wizard (recommended)
 
-```bash
+```powershell
 sudo pwsh setup.ps1
 ```
 
@@ -58,8 +58,8 @@ The wizard detects your network interfaces, lets you pick input/output, select y
 
 #### 1. Configure
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
 # Edit .env with your interface names and DHCP settings
 ```
 
@@ -67,8 +67,8 @@ cp .env.example .env
 
 Place your `.ovpn` file in `openvpn/config/`:
 
-```bash
-cp /path/to/your-vpn.ovpn openvpn/config/
+```powershell
+Copy-Item /path/to/your-vpn.ovpn openvpn/config/
 ```
 
 If your VPN needs credentials, create `openvpn/config/credentials.txt`:
@@ -86,7 +86,7 @@ auth-user-pass /etc/openvpn/credentials.txt
 
 #### 3. Start the bridge
 
-```bash
+```powershell
 sudo pwsh start-bridge.ps1
 ```
 
@@ -99,7 +99,7 @@ Plug any device into your output port (or a switch connected to it). They will:
 
 #### 5. Stop
 
-```bash
+```powershell
 sudo pwsh stop-bridge.ps1
 ```
 
@@ -121,7 +121,7 @@ All settings are in `.env`:
 
 Run the built-in diagnostic script **before** starting (or when troubleshooting):
 
-```bash
+```powershell
 sudo pwsh diagnostics.ps1
 ```
 
@@ -151,24 +151,24 @@ Sample output:
 ## Troubleshooting
 
 **VPN won't connect:**
-```bash
+```powershell
 sudo docker logs vpn-client
 sudo docker exec vpn-client cat /var/log/openvpn.log
 ```
 
 **No DHCP on output interface:**
-```bash
+```powershell
 sudo docker logs dhcp-server
 ```
 
 **Clients get IP but no internet:**
-```bash
+```powershell
 sudo docker exec vpn-client iptables -L VPNBRIDGE -n -v
 sudo docker exec vpn-client iptables -t nat -L -n -v
 ```
 
 **Verify VPN is working (should show VPN IP, not your real IP):**
-```bash
+```powershell
 sudo docker exec vpn-client curl -s ifconfig.me
 ```
 
