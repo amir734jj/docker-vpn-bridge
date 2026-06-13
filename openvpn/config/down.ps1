@@ -1,3 +1,3 @@
-# Called by OpenVPN when tunnel goes down
+# openvpn --down hook
 param([string]$Dev, [string]$DevType)
-Write-Host "[openvpn-down] VPN tunnel interface $Dev is DOWN"
+Write-Host "[openvpn-down] tunnel $Dev is down"

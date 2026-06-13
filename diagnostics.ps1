@@ -1,10 +1,5 @@
-<#
-.SYNOPSIS
-    docker-vpn-bridge diagnostic script (Linux only).
-.DESCRIPTION
-    Checks prerequisites and bridge status.
-    Usage: sudo pwsh diagnostics.ps1
-#>
+# diagnostics.ps1 -- checks if everything looks right before/after starting
+# usage: sudo pwsh diagnostics.ps1
 
 $ErrorActionPreference = 'Continue'
 $Errors = 0
@@ -20,9 +15,6 @@ Write-Host " docker-vpn-bridge diagnostics"
 Write-Host "========================================"
 Write-Host ""
 
-# -------------------------------------------------------
-# Load .env
-# -------------------------------------------------------
 $EnvFile = Join-Path $PSScriptRoot ".env"
 $EnvVars = @{}
 if (Test-Path $EnvFile) {
@@ -39,11 +31,8 @@ if (Test-Path $EnvFile) {
 $LanInterface  = if ($EnvVars['LAN_INTERFACE'])  { $EnvVars['LAN_INTERFACE'] }  else { 'eth1' }
 $DhcpGateway   = if ($EnvVars['DHCP_GATEWAY'])   { $EnvVars['DHCP_GATEWAY'] }   else { '10.99.0.1' }
 
-# -------------------------------------------------------
 Write-Host "`n[1/8] Host Prerequisites" -NoNewline; Write-Host ""
-# -------------------------------------------------------
 
-# Docker
 try {
     $dockerVer = docker --version 2>&1
     if ($LASTEXITCODE -eq 0) { Write-Pass "Docker is installed ($($dockerVer.ToString().Substring(0,50)))" }
@@ -52,7 +41,6 @@ try {
     Write-Fail "Docker is not installed"
 }
 
-# Docker Compose
 try {
     $null = docker compose version 2>&1
     if ($LASTEXITCODE -eq 0) { Write-Pass "Docker Compose is available" }
@@ -61,31 +49,25 @@ try {
     Write-Fail "Docker Compose not available"
 }
 
-# OS check
 $kernel = uname -r 2>&1
 Write-Pass "Running on Linux (kernel $kernel)"
 
-# Root check
 $uid = id -u 2>&1
 if ($uid -eq '0') { Write-Pass "Running as root" }
 else { Write-Warn "Not running as root -- docker commands may fail" }
 
-# /dev/net/tun
 if (Test-Path '/dev/net/tun') { Write-Pass "/dev/net/tun exists" }
 else {
     Write-Fail "/dev/net/tun missing -- TUN/TAP kernel module not loaded"
     Write-Host "       Try: sudo modprobe tun"
 }
 
-# -------------------------------------------------------
 Write-Host "`n[2/8] Network Interfaces"
-# -------------------------------------------------------
 
 Write-Host "  Available interfaces:"
 $ifaces = ip -brief link show 2>&1
 $ifaces | ForEach-Object { Write-Host "    $_" }
 
-# LAN interface
 $lanCheck = ip link show $LanInterface 2>&1
 if ($LASTEXITCODE -eq 0) {
     $state = ($ifaces | Where-Object { $_ -match "^$LanInterface\s" }) -replace '.*\s(UP|DOWN|UNKNOWN)\s.*', '$1'
@@ -98,7 +80,6 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "       Update LAN_INTERFACE in .env to one of the interfaces listed above"
 }
 
-# WiFi
 $wirelessDirs = Get-ChildItem '/sys/class/net/*/wireless' -ErrorAction SilentlyContinue
 if ($wirelessDirs) {
     foreach ($dir in $wirelessDirs) {
@@ -109,9 +90,7 @@ if ($wirelessDirs) {
     Write-Warn "No WiFi interface detected"
 }
 
-# -------------------------------------------------------
 Write-Host "`n[3/8] Internet Connectivity"
-# -------------------------------------------------------
 
 $null = ping -c 1 -W 3 1.1.1.1 2>&1
 if ($LASTEXITCODE -eq 0) { Write-Pass "Internet reachable (ping 1.1.1.1)" }
@@ -121,9 +100,7 @@ $null = ping -c 1 -W 3 google.com 2>&1
 if ($LASTEXITCODE -eq 0) { Write-Pass "DNS working (ping google.com)" }
 else { Write-Warn "DNS resolution may not be working" }
 
-# -------------------------------------------------------
 Write-Host "`n[4/8] OpenVPN Config"
-# -------------------------------------------------------
 
 $configDir = Join-Path $PSScriptRoot "openvpn" "config"
 $ovpnFiles = Get-ChildItem $configDir -Filter '*.ovpn' -ErrorAction SilentlyContinue
@@ -137,7 +114,6 @@ if ($allConfigs.Count -gt 0) {
 
     $content = Get-Content $ovpnFile.FullName -Raw
 
-    # Check credentials
     if ($content -match 'auth-user-pass') {
         if ($content -match 'auth-user-pass\s+/etc/openvpn/credentials\.txt') {
             $credFile = Join-Path $configDir "credentials.txt"
@@ -165,9 +141,7 @@ if ($allConfigs.Count -gt 0) {
     Write-Host "       Place your VPN provider's config file there"
 }
 
-# -------------------------------------------------------
 Write-Host "`n[5/8] Services"
-# -------------------------------------------------------
 
 foreach ($container in @('vpn-client', 'dhcp-server')) {
     try {
@@ -179,9 +153,7 @@ foreach ($container in @('vpn-client', 'dhcp-server')) {
     }
 }
 
-# -------------------------------------------------------
 Write-Host "`n[6/8] VPN Tunnel"
-# -------------------------------------------------------
 
 $tun = ip link show tun0 2>&1
 if ($LASTEXITCODE -eq 0) {
@@ -192,9 +164,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Info "tun0 not found -- VPN is not connected"
 }
 
-# -------------------------------------------------------
 Write-Host "`n[7/8] IP Forwarding & NAT"
-# -------------------------------------------------------
 
 $fwd = Get-Content '/proc/sys/net/ipv4/ip_forward' -ErrorAction SilentlyContinue
 if ($fwd -eq '1') { Write-Pass "IP forwarding is enabled" }
@@ -211,9 +181,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Info "VPNBRIDGE iptables chain not found (created when vpn-client starts)"
 }
 
-# -------------------------------------------------------
 Write-Host "`n[8/8] LAN Interface Gateway"
-# -------------------------------------------------------
 
 $addrOut = ip addr show $LanInterface 2>&1
 if ($addrOut -match [regex]::Escape($DhcpGateway)) {
@@ -222,14 +190,12 @@ if ($addrOut -match [regex]::Escape($DhcpGateway)) {
     Write-Info "$LanInterface does not have IP $DhcpGateway yet (set when vpn-client starts)"
 }
 
-# Check for conflicting DHCP servers
 $listeners = ss -ulnp 2>&1 | Select-String ':67 ' | Where-Object { $_ -notmatch 'dnsmasq' }
 if ($listeners) {
     Write-Warn "Another process is listening on DHCP port 67:"
     $listeners | ForEach-Object { Write-Host "       $_" }
 }
 
-# -------------------------------------------------------
 Write-Host ""
 Write-Host "========================================"
 if ($Errors -gt 0) {
@@ -240,7 +206,6 @@ if ($Errors -gt 0) {
 Write-Host "========================================"
 Write-Host ""
 
-# -------------------------------------------------------
 Write-Host "Quick commands:" -NoNewline; Write-Host ""
 Write-Host "  Start:            sudo docker compose up -d"
 Write-Host "  Stop:             sudo docker compose down"

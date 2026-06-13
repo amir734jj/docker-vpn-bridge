@@ -1,205 +1,151 @@
 # docker-vpn-bridge
 
-Transparent VPN bridge using Docker: routes traffic from one network interface through OpenVPN and serves it on another interface with DHCP, so anyone plugging into the output port gets VPN-tunneled internet without knowing it.
+Turn any Linux box with two network interfaces into a transparent VPN gateway. Plug a device into the output port and it gets VPN'd internet via DHCP -- no client configuration needed.
 
-Works with **WiFi + Ethernet** or **two wired Ethernet ports**.
+I built this because I wanted to route my entire home lab through a VPN without touching each device. A mini PC with WiFi + Ethernet (or two Ethernet ports) running Docker is all you need.
 
 ```
-+---------------------------------------------------------+
-|                     YOUR MACHINE                        |
-|                                                         |
-|  +----------+    +--------------+    +--------------+   |
-|  |  INPUT   |--->| OpenVPN      |--->| DHCP Server  |   |
-|  | (eth0 /  |    | Client (tun0)|    | (dnsmasq)    |   |
-|  |  wlan0)  |    |              |    |              |   |
-|  +----------+    +------+-------+    +------+-------+   |
-|                         | NAT/iptables      |           |
-|                         +-----------+-------+           |
-|                                |                        |
-|                         +------+-------+                |
-|                         |   OUTPUT     |                |
-|                         |  (eth1)      |                |
-|                         +------+-------+                |
-+-----------+-------------------++-----------+------------+
-                                 |
-                    +------------+------------+
-                    |   Switch / other devices |
-                    |   (get DHCP + VPN auto)  |
-                    +-------------------------+
+  Internet
+     |
+  [eth0/wlan0]  <-- your normal internet connection
+     |
+  [OpenVPN]     <-- VPN tunnel (tun0)
+     |
+  [iptables]    <-- NAT from eth1 -> tun0
+     |
+  [eth1]        <-- output port, runs DHCP
+     |
+  [switch]      <-- plug in whatever you want
 ```
 
-## How It Works
+## How it works
 
-1. Your machine's **input interface** (WiFi or Ethernet) has internet access
-2. **OpenVPN** establishes a VPN tunnel over that interface
-3. A **DHCP server** serves IP addresses on the **output interface**
-4. **NAT** routes all output-side client traffic through the VPN tunnel
-5. Devices plugged into the output port get internet through the VPN -- transparently
+Your machine connects to a VPN through its internet-facing interface. A DHCP server hands out IPs on the second interface. iptables NATs everything from that interface through the VPN tunnel. Any device plugged into the output port gets an IP and routed-through-VPN internet automatically.
 
-## Platform Support
+Two Docker containers handle it:
+- **vpn-client** -- runs OpenVPN, sets up the interface IP, configures iptables NAT, monitors the tunnel
+- **dhcp-server** -- runs dnsmasq, waits for the VPN to come up, serves DHCP leases
 
-| Platform | Works? | Method |
-|----------|--------|--------|
-| **Linux** | Yes | Docker containers (OpenVPN + dnsmasq) with `network_mode: host` |
+Both use `network_mode: host` so they can touch the physical interfaces directly.
 
-> Requires Docker, Docker Compose, and PowerShell (`pwsh`) on the Linux host.
+## Requirements
 
-## Quick Start
+- Linux (tested on Ubuntu 22.04/24.04)
+- Docker + Docker Compose
+- PowerShell (`pwsh`) -- `sudo apt-get install -y powershell` or [install guide](https://learn.microsoft.com/en-us/powershell/scripting/install/install-ubuntu)
+- Two network interfaces (WiFi + Ethernet, or two Ethernet ports)
+- An `.ovpn` config file from your VPN provider
 
-### Option A: Interactive setup wizard (recommended)
+## Setup
+
+The easiest way:
 
 ```powershell
 sudo pwsh setup.ps1
 ```
 
-The wizard detects your network interfaces, lets you pick input/output, select your `.ovpn` file, and generates `.env` automatically.
+This walks you through picking interfaces, selecting your `.ovpn` file, and setting DHCP options. It writes a `.env` file.
 
-### Option B: Manual configuration
-
-#### 1. Configure
+Or do it manually:
 
 ```powershell
 Copy-Item .env.example .env
-# Edit .env with your interface names and DHCP settings
-```
-
-#### 2. Add your OpenVPN config
-
-Place your `.ovpn` file in `openvpn/config/`:
-
-```powershell
+# edit .env -- set your interface names
 Copy-Item /path/to/your-vpn.ovpn openvpn/config/
 ```
 
-If your VPN needs credentials, create `openvpn/config/credentials.txt`:
+If your VPN needs a username/password, create `openvpn/config/credentials.txt`:
 
 ```
 your_username
 your_password
 ```
 
-And add this line to your `.ovpn` file:
+and make sure your `.ovpn` has:
 
 ```
 auth-user-pass /etc/openvpn/credentials.txt
 ```
 
-#### 3. Start the bridge
+## Usage
 
 ```powershell
+# start
 sudo pwsh start-bridge.ps1
-```
 
-#### 4. Connect devices
-
-Plug any device into your output port (or a switch connected to it). They will:
-- Get an IP address automatically via DHCP
-- Have their internet routed through your VPN
-- Have no idea they're on a VPN
-
-#### 5. Stop
-
-```powershell
+# stop
 sudo pwsh stop-bridge.ps1
-```
 
-## Configuration
-
-All settings are in `.env`:
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `INPUT_INTERFACE` | `eth0` | Input interface (internet-facing) |
-| `LAN_INTERFACE` | `eth1` | Output interface (LAN-facing) |
-| `DHCP_RANGE_START` | `10.99.0.100` | First DHCP address |
-| `DHCP_RANGE_END` | `10.99.0.200` | Last DHCP address |
-| `DHCP_GATEWAY` | `10.99.0.1` | Gateway IP (assigned to LAN interface) |
-| `DHCP_DNS` | `1.1.1.1` | DNS server pushed to clients |
-| `DHCP_LEASE_TIME` | `12h` | DHCP lease duration |
-
-## Diagnostics
-
-Run the built-in diagnostic script **before** starting (or when troubleshooting):
-
-```powershell
+# check what's going on
 sudo pwsh diagnostics.ps1
 ```
 
-It checks: Docker, interfaces, OpenVPN config, containers, tunnel, iptables, and DHCP.
+Plug devices into your output interface (or a switch connected to it). They get DHCP and VPN automatically.
 
-Sample output:
+## Configuration
 
-```
-[1/8] Host Prerequisites
-  [PASS] Docker is installed
-  [PASS] Running on Linux
-  [PASS] /dev/net/tun exists
+Edit `.env` to change these:
 
-[2/8] Network Interfaces
-  [PASS] LAN interface 'enp3s0' exists (state: UP)
-
-[3/8] Internet Connectivity
-  [PASS] Internet reachable (ping 1.1.1.1)
-
-[4/8] OpenVPN Config
-  [PASS] OpenVPN config found: ./openvpn/config/myvpn.ovpn
-  [PASS] Credentials file exists with username+password
-
-  All checks passed
-```
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `INPUT_INTERFACE` | `eth0` | Internet-facing interface |
+| `LAN_INTERFACE` | `eth1` | Output interface for client devices |
+| `DHCP_RANGE_START` | `10.99.0.100` | First IP in DHCP pool |
+| `DHCP_RANGE_END` | `10.99.0.200` | Last IP in DHCP pool |
+| `DHCP_GATEWAY` | `10.99.0.1` | Gateway IP assigned to the output interface |
+| `DHCP_DNS` | `1.1.1.1` | DNS pushed to clients |
+| `DHCP_LEASE_TIME` | `12h` | How long DHCP leases last |
 
 ## Troubleshooting
 
-**VPN won't connect:**
 ```powershell
+# VPN container logs
 sudo docker logs vpn-client
+
+# OpenVPN log inside the container
 sudo docker exec vpn-client cat /var/log/openvpn.log
-```
 
-**No DHCP on output interface:**
-```powershell
+# DHCP server logs
 sudo docker logs dhcp-server
-```
 
-**Clients get IP but no internet:**
-```powershell
+# check iptables rules are in place
 sudo docker exec vpn-client iptables -L VPNBRIDGE -n -v
 sudo docker exec vpn-client iptables -t nat -L -n -v
-```
 
-**Verify VPN is working (should show VPN IP, not your real IP):**
-```powershell
+# verify you're on the VPN (should show VPN IP)
 sudo docker exec vpn-client curl -s ifconfig.me
 ```
 
-## Security Notes
+Common issues:
+- **VPN won't connect** -- check your `.ovpn` file and credentials. Look at the OpenVPN log.
+- **No DHCP** -- make sure the output interface exists and is plugged in. Check `LAN_INTERFACE` in `.env`.
+- **Clients get IP but no internet** -- VPN tunnel might not be up yet, or iptables rules didn't apply. Run `diagnostics.ps1`.
 
-- Credentials files are gitignored -- never commit VPN credentials
-- iptables rules use a dedicated `VPNBRIDGE` chain -- won't clobber host rules. Drops non-VPN forwarded traffic.
-- If the VPN tunnel drops, the monitor loop auto-restarts OpenVPN
+## Security
 
-## File Structure
+- Credential files are in `.gitignore` -- don't commit them
+- iptables rules go in a dedicated `VPNBRIDGE` chain so they don't mess with your host's firewall
+- Non-VPN forwarded traffic is dropped (clients can only reach the internet through the tunnel)
+- If the tunnel drops, the vpn-client container detects it and restarts OpenVPN automatically
+
+## Project layout
 
 ```
-docker-vpn-bridge/
-|-- docker-compose.yml        # Orchestration
-|-- .env.example              # Config template
-|-- .gitignore
-|-- setup.ps1                 # Interactive setup wizard
-|-- start-bridge.ps1          # Start VPN bridge
-|-- stop-bridge.ps1           # Stop VPN bridge
-|-- diagnostics.ps1           # Pre-flight & runtime diagnostics
-|-- README.md
-|-- openvpn/
-|   |-- Dockerfile            # OpenVPN client image (Ubuntu + pwsh)
-|   |-- entrypoint.ps1        # Sets up interface, NAT, starts OpenVPN
-|   +-- config/
-|       |-- README.txt        # Instructions
-|       |-- up.ps1            # OpenVPN up hook
-|       |-- down.ps1          # OpenVPN down hook
-|       +-- (your .ovpn file) # YOUR VPN CONFIG GOES HERE
-+-- dhcp/
-    |-- Dockerfile            # dnsmasq image (Ubuntu + pwsh)
-    |-- entrypoint.ps1        # Waits for interface, generates config, starts dnsmasq
-    +-- dnsmasq.conf          # Default dnsmasq config (overwritten at runtime)
+docker-compose.yml          # container orchestration
+.env.example                # config template
+setup.ps1                   # interactive setup wizard
+start-bridge.ps1            # starts the bridge (docker compose up)
+stop-bridge.ps1             # stops the bridge (docker compose down)
+diagnostics.ps1             # checks everything is working
+openvpn/
+  Dockerfile                # Ubuntu + OpenVPN + pwsh
+  entrypoint.ps1            # interface setup, NAT, OpenVPN, monitor loop
+  config/
+    up.ps1                  # OpenVPN tunnel-up hook
+    down.ps1                # OpenVPN tunnel-down hook
+    (your .ovpn goes here)
+dhcp/
+  Dockerfile                # Ubuntu + dnsmasq + pwsh
+  entrypoint.ps1            # waits for interface, generates dnsmasq config, runs dnsmasq
+  dnsmasq.conf              # default config (overwritten at runtime)
 ```

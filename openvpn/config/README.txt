@@ -1,14 +1,10 @@
-# =============================================
-# Place your .ovpn file in this directory
-# =============================================
-#
-# The OpenVPN container will automatically find
-# and use the first .ovpn or .conf file it finds here.
-#
-# If your VPN provider requires credentials,
-# create a file called "credentials.txt" with:
-#   Line 1: username
-#   Line 2: password
-#
-# Then add this to your .ovpn file:
-#   auth-user-pass /etc/openvpn/credentials.txt
+Put your .ovpn file here.
+
+The container grabs the first .ovpn or .conf it finds.
+
+If your VPN needs a login, make a credentials.txt:
+  line 1: username
+  line 2: password
+
+and add this to your .ovpn:
+  auth-user-pass /etc/openvpn/credentials.txt

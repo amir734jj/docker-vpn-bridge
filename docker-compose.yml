@@ -12,10 +12,8 @@ services:
       - VPN_LOG_LEVEL=3
       - LAN_INTERFACE=${LAN_INTERFACE:-eth1}
       - DHCP_GATEWAY=${DHCP_GATEWAY:-10.99.0.1}
-    # sysctls not allowed in host network mode -- set in entrypoint instead
     restart: unless-stopped
-    # Use host networking so we can access physical interfaces
-    network_mode: host
+    network_mode: host  # needs access to physical interfaces
     healthcheck:
       test: ["CMD", "ip", "link", "show", "tun0"]
       interval: 10s

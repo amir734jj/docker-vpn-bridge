@@ -1,13 +1,6 @@
-<#
-.SYNOPSIS
-    Interactive setup wizard for docker-vpn-bridge (Linux only).
-.DESCRIPTION
-    Detects network interfaces, lets you pick input (internet-facing) and output
-    (LAN-facing) interfaces, select an OpenVPN config file, and optionally enter
-    VPN credentials. Generates .env and copies config files into place.
-.EXAMPLE
-    sudo pwsh setup.ps1
-#>
+# setup.ps1 -- interactive setup wizard
+# picks interfaces, copies your .ovpn file, writes .env
+# usage: sudo pwsh setup.ps1
 
 $ErrorActionPreference = 'Stop'
 
@@ -23,9 +16,6 @@ Write-Host "========================================"
 Write-Host " docker-vpn-bridge Setup Wizard"
 Write-Host "========================================"
 
-# --------------------------------------------------
-# Step 1: Detect network interfaces
-# --------------------------------------------------
 Write-Step "1/5" "Detecting network interfaces..."
 
 $interfaces = @()
@@ -36,17 +26,15 @@ foreach ($line in $rawLines) {
     if ($line -match '^(\S+)\s+(UP|DOWN|UNKNOWN)') {
         $name  = $Matches[1]
         $state = $Matches[2]
-        # skip loopback and virtual/docker interfaces
         if ($name -eq 'lo') { continue }
-        if ($name -match '^(docker|br-|veth|virbr)') { continue }
+        if ($name -match '^(docker|br-|veth|virbr)') { continue }  # skip docker/virtual stuff
 
-        # detect type
         $type = 'ethernet'
         if (Test-Path "/sys/class/net/$name/wireless" -ErrorAction SilentlyContinue) {
             $type = 'wifi'
         } elseif ($name -match '^(tun|tap)') {
             $type = 'tunnel'
-            continue  # skip tunnels
+            continue
         }
 
         $interfaces += [PSCustomObject]@{
@@ -74,9 +62,6 @@ if ($interfaces.Count -gt 0) {
     }
 }
 
-# --------------------------------------------------
-# Step 2: Select INPUT interface (internet-facing)
-# --------------------------------------------------
 Write-Step "2/5" "Select INPUT interface (internet-facing)"
 Write-Host "  This is the interface that has internet access."
 Write-Host "  OpenVPN will connect to the VPN server through this interface."
@@ -98,9 +83,6 @@ if ($interfaces.Count -eq 0) {
 
 Write-Ok "Input (internet): $inputInterface"
 
-# --------------------------------------------------
-# Step 3: Select OUTPUT interface (LAN-facing)
-# --------------------------------------------------
 Write-Step "3/5" "Select OUTPUT interface (LAN-facing)"
 Write-Host "  This is the interface where client devices connect."
 Write-Host "  The DHCP server will assign IPs on this interface."
@@ -115,7 +97,6 @@ if ($interfaces.Count -eq 0) {
         exit 1
     }
 
-    # Re-index for display
     $idx = 1
     foreach ($r in $remaining) { $r.Index = $idx++ }
 
@@ -145,15 +126,11 @@ if ($outputInterface -eq $inputInterface) {
 
 Write-Ok "Output (LAN): $outputInterface"
 
-# --------------------------------------------------
-# Step 4: Select OpenVPN config file
-# --------------------------------------------------
 Write-Step "4/5" "Select OpenVPN config file"
 Write-Host "  Provide the path to your .ovpn (or .conf) file."
 Write-Host "  It will be copied into openvpn/config/."
 Write-Host ""
 
-# Check if one already exists in openvpn/config/
 $configDir  = Join-Path $ProjectRoot 'openvpn' 'config'
 $existing   = Get-ChildItem $configDir -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension -in @('.ovpn', '.conf') -and $_.Name -ne 'dnsmasq.conf' }
@@ -187,13 +164,11 @@ if (-not $ovpnFile) {
         break
     }
 
-    # Copy to openvpn/config/
     $destPath = Join-Path $configDir $ovpnFile.Name
     Copy-Item -Path $ovpnFile.FullName -Destination $destPath -Force
     Write-Ok "Copied $($ovpnFile.Name) -> openvpn/config/"
 }
 
-# Check for credentials
 $ovpnContent = Get-Content (Join-Path $configDir $ovpnFile.Name) -Raw
 if ($ovpnContent -match 'auth-user-pass') {
     Write-Host ""
@@ -213,7 +188,6 @@ if ($ovpnContent -match 'auth-user-pass') {
             Set-Content -Path $credFile -Value "$vpnUser`n$vpnPass"
             Write-Ok "credentials.txt created"
 
-            # Ensure the ovpn config points to the right path
             if ($ovpnContent -notmatch 'auth-user-pass\s+/etc/openvpn/credentials\.txt') {
                 Write-Host ""
                 Write-Host "  NOTE: Make sure your .ovpn file contains:" -ForegroundColor Yellow
@@ -223,9 +197,6 @@ if ($ovpnContent -match 'auth-user-pass') {
     }
 }
 
-# --------------------------------------------------
-# Step 5: DHCP settings & generate .env
-# --------------------------------------------------
 Write-Step "5/5" "DHCP settings"
 
 $defaultGateway    = '10.99.0.1'
@@ -250,9 +221,6 @@ if ([string]::IsNullOrWhiteSpace($rangeEnd))   { $rangeEnd   = $defaultRangeEnd 
 if ([string]::IsNullOrWhiteSpace($dns))        { $dns        = $defaultDns }
 if ([string]::IsNullOrWhiteSpace($lease))      { $lease      = $defaultLease }
 
-# --------------------------------------------------
-# Generate .env
-# --------------------------------------------------
 $envContent = @"
 # Generated by setup.ps1 on $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 
@@ -287,9 +255,6 @@ if ($overwrite) {
     Write-Host "  Skipped .env -- keeping existing file." -ForegroundColor Yellow
 }
 
-# --------------------------------------------------
-# Summary
-# --------------------------------------------------
 Write-Host ""
 Write-Host "========================================"
 Write-Host " Setup Complete" -ForegroundColor Green

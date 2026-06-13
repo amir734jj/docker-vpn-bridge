@@ -1,9 +1,5 @@
-<#
-.SYNOPSIS
-    Stop the VPN bridge via Docker Compose (Linux only).
-.EXAMPLE
-    sudo pwsh stop-bridge.ps1
-#>
+# stop-bridge.ps1 -- tears down the VPN bridge containers
+# usage: sudo pwsh stop-bridge.ps1
 
 $ErrorActionPreference = 'Stop'
 

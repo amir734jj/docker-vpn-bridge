@@ -1,3 +1,3 @@
-# Called by OpenVPN when tunnel comes up
+# openvpn --up hook
 param([string]$Dev, [string]$DevType)
-Write-Host "[openvpn-up] VPN tunnel interface $Dev is UP"
+Write-Host "[openvpn-up] tunnel $Dev is up"

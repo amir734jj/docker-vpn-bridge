@@ -1,16 +1,11 @@
-<#
-.SYNOPSIS
-    Start the VPN bridge via Docker Compose (Linux only).
-.EXAMPLE
-    sudo pwsh start-bridge.ps1
-#>
+# start-bridge.ps1 -- starts the VPN bridge containers
+# usage: sudo pwsh start-bridge.ps1
 
 $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = $PSScriptRoot
 if (-not $ProjectRoot) { $ProjectRoot = Get-Location }
 
-# Load .env
 $EnvFile = Join-Path $ProjectRoot '.env'
 $Config = @{}
 if (Test-Path $EnvFile) {

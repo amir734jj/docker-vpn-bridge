@@ -1,3 +1,6 @@
+# dhcp-server entrypoint
+# Waits for vpn-client to set up the LAN interface, then runs dnsmasq.
+
 $ErrorActionPreference = 'Stop'
 
 $LanInterface   = if ($env:LAN_INTERFACE)    { $env:LAN_INTERFACE }    else { 'eth1' }
@@ -8,10 +11,7 @@ $DhcpGateway    = if ($env:DHCP_GATEWAY)     { $env:DHCP_GATEWAY }     else { '1
 $DhcpDns        = if ($env:DHCP_DNS)         { $env:DHCP_DNS }         else { '1.1.1.1' }
 $DhcpLeaseTime  = if ($env:DHCP_LEASE_TIME)  { $env:DHCP_LEASE_TIME }  else { '12h' }
 
-# -------------------------------------------------------
-# Wait for LAN interface AND its IP to be ready
-# (vpn-client sets the IP, we just need to wait for it)
-# -------------------------------------------------------
+# vpn-client puts the gateway IP on the LAN interface -- wait for that
 Write-Host "[dhcp-server] Waiting for ${LanInterface} with IP ${DhcpGateway}..."
 $ready = $false
 for ($i = 1; $i -le 60; $i++) {
@@ -34,31 +34,16 @@ if (-not $ready) {
 Write-Host "[dhcp-server] Generating dnsmasq config..."
 
 $dnsmasqConf = @"
-# Only listen on the LAN interface
 interface=${LanInterface}
 bind-interfaces
-
-# DHCP range
 dhcp-range=${DhcpRangeStart},${DhcpRangeEnd},${DhcpSubnetMask},${DhcpLeaseTime}
-
-# Set default gateway to the vpn-client container's LAN IP
-dhcp-option=3,${DhcpGateway}
-
-# DNS servers
-dhcp-option=6,${DhcpDns}
-
-# Authoritative DHCP server
+dhcp-option=3,${DhcpGateway}      # gateway
+dhcp-option=6,${DhcpDns}          # dns
 dhcp-authoritative
-
-# Logging
 log-dhcp
 log-queries
-
-# Don't use /etc/resolv.conf -- use upstream DNS directly
 no-resolv
 server=${DhcpDns}
-
-# Don't read /etc/hosts
 no-hosts
 "@
 
@@ -70,5 +55,4 @@ Write-Host "  Gateway:    ${DhcpGateway}"
 Write-Host "  DNS:        ${DhcpDns}"
 Write-Host ""
 
-# exec equivalent: replace process with dnsmasq
 & dnsmasq --no-daemon --log-facility=-

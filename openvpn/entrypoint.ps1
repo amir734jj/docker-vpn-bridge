@@ -1,3 +1,6 @@
+# vpn-client entrypoint
+# Sets up the LAN interface, enables NAT, starts OpenVPN, and watches the tunnel.
+
 $ErrorActionPreference = 'Stop'
 
 $LanInterface = if ($env:LAN_INTERFACE) { $env:LAN_INTERFACE } else { 'eth1' }
@@ -5,9 +8,7 @@ $DhcpGateway  = if ($env:DHCP_GATEWAY)  { $env:DHCP_GATEWAY }  else { '10.99.0.1
 $VpnLogLevel  = if ($env:VPN_LOG_LEVEL) { $env:VPN_LOG_LEVEL } else { '3' }
 $ChainName    = 'VPNBRIDGE'
 
-# -------------------------------------------------------
-# 1. Validate that the LAN interface actually exists
-# -------------------------------------------------------
+# make sure the LAN interface exists before we do anything
 Write-Host "[vpn-client] Checking LAN interface ${LanInterface}..."
 $linkCheck = ip link show $LanInterface 2>&1
 if ($LASTEXITCODE -ne 0) {
@@ -19,23 +20,16 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# -------------------------------------------------------
-# 2. Assign gateway IP to the LAN-facing ethernet port
-# -------------------------------------------------------
+# put our gateway IP on the LAN port
 Write-Host "[vpn-client] Configuring ${LanInterface} with IP ${DhcpGateway}/24..."
 ip addr flush dev $LanInterface 2>$null
 ip addr add "${DhcpGateway}/24" dev $LanInterface
 ip link set $LanInterface up
 
-# -------------------------------------------------------
-# 3. Enable IP forwarding on the host
-# -------------------------------------------------------
 Write-Host "[vpn-client] Enabling IP forwarding..."
 Set-Content -Path '/proc/sys/net/ipv4/ip_forward' -Value '1'
 
-# -------------------------------------------------------
-# 4. Find and validate the OpenVPN config
-# -------------------------------------------------------
+# grab the first .ovpn or .conf we find
 $ovpnConfig = Get-ChildItem /etc/openvpn -File |
     Where-Object { $_.Extension -in @('.ovpn', '.conf') -and $_.Name -ne 'dnsmasq.conf' } |
     Select-Object -First 1
@@ -50,9 +44,6 @@ if (-not $ovpnConfig) {
 
 Write-Host "[vpn-client] Using OpenVPN config: $($ovpnConfig.FullName)"
 
-# -------------------------------------------------------
-# 5. Start OpenVPN (daemon with log file)
-# -------------------------------------------------------
 Write-Host "[vpn-client] Starting OpenVPN..."
 openvpn --config $ovpnConfig.FullName `
     --verb $VpnLogLevel `
@@ -63,9 +54,7 @@ openvpn --config $ovpnConfig.FullName `
     --writepid /var/run/openvpn.pid `
     --daemon
 
-# -------------------------------------------------------
-# 6. Wait for VPN tunnel to come up (60s timeout)
-# -------------------------------------------------------
+# wait for tun0 to show up (give it 60s)
 Write-Host "[vpn-client] Waiting for VPN tunnel (tun0)..."
 $tunnelUp = $false
 for ($i = 1; $i -le 60; $i++) {
@@ -92,24 +81,19 @@ if (-not $tunnelUp) {
 Write-Host "[vpn-client] Tunnel details:"
 ip addr show tun0
 
-# -------------------------------------------------------
-# 7. Set up iptables NAT using a dedicated chain
-# -------------------------------------------------------
+# iptables NAT -- dedicated chain so we don't clobber host rules
 Write-Host "[vpn-client] Setting up NAT: ${LanInterface} -> tun0"
 
-# Clean up any previous run's rules
+# flush anything from a previous run
 iptables -t nat -D POSTROUTING -o tun0 -j MASQUERADE 2>$null
 iptables -D FORWARD -j $ChainName 2>$null
 iptables -F $ChainName 2>$null
 iptables -X $ChainName 2>$null
 
-# Create a dedicated forwarding chain
 iptables -N $ChainName
 iptables -A $ChainName -i $LanInterface -o tun0 -j ACCEPT
 iptables -A $ChainName -i tun0 -o $LanInterface -m state --state RELATED,ESTABLISHED -j ACCEPT
-iptables -A $ChainName -i $LanInterface -j DROP
-
-# Insert our chain into FORWARD and add NAT masquerade
+iptables -A $ChainName -i $LanInterface -j DROP  # drop anything not going through the tunnel
 iptables -I FORWARD 1 -j $ChainName
 iptables -t nat -A POSTROUTING -o tun0 -j MASQUERADE
 
@@ -124,9 +108,7 @@ Write-Host "  all their traffic routes through the VPN."
 Write-Host "  ============================================"
 Write-Host ""
 
-# -------------------------------------------------------
-# 8. Monitor loop -- restart OpenVPN if tunnel drops
-# -------------------------------------------------------
+# keep checking tun0 -- if it disappears, restart openvpn
 while ($true) {
     ip link show tun0 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
