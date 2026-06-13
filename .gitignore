@@ -1,0 +1,7 @@
+.env
+openvpn/config/*.ovpn
+openvpn/config/*.conf
+openvpn/config/credentials.txt
+openvpn/config/*.key
+openvpn/config/*.crt
+openvpn/config/*.pem

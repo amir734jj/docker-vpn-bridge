@@ -1,0 +1,45 @@
+services:
+  vpn-client:
+    build: ./openvpn
+    container_name: vpn-client
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    volumes:
+      - ./openvpn/config:/etc/openvpn
+    environment:
+      - VPN_LOG_LEVEL=3
+      - LAN_INTERFACE=${LAN_INTERFACE:-eth1}
+      - DHCP_GATEWAY=${DHCP_GATEWAY:-10.99.0.1}
+    # sysctls not allowed in host network mode -- set in entrypoint instead
+    restart: unless-stopped
+    # Use host networking so we can access physical interfaces
+    network_mode: host
+    healthcheck:
+      test: ["CMD", "ip", "link", "show", "tun0"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  dhcp-server:
+    build: ./dhcp
+    container_name: dhcp-server
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      vpn-client:
+        condition: service_healthy
+    volumes:
+      - ./dhcp/dnsmasq.conf:/etc/dnsmasq.conf
+    environment:
+      - LAN_INTERFACE=${LAN_INTERFACE:-eth1}
+      - DHCP_RANGE_START=${DHCP_RANGE_START:-10.99.0.100}
+      - DHCP_RANGE_END=${DHCP_RANGE_END:-10.99.0.200}
+      - DHCP_SUBNET_MASK=${DHCP_SUBNET_MASK:-255.255.255.0}
+      - DHCP_GATEWAY=${DHCP_GATEWAY:-10.99.0.1}
+      - DHCP_DNS=${DHCP_DNS:-1.1.1.1}
+      - DHCP_LEASE_TIME=${DHCP_LEASE_TIME:-12h}
+    restart: unless-stopped
+    network_mode: host
